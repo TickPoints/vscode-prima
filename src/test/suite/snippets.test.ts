@@ -57,6 +57,8 @@ suite('Prima snippets', () => {
     test('covers the constructs the language documents', () => {
         const prefixes = new Set(Object.values(snippets()).map((snippet) => snippet.prefix));
         for (const prefix of [
+            'letmut',
+            'letfn',
             'const',
             'publet',
             'pubfn',

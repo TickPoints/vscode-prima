@@ -149,6 +149,40 @@ suite('Prima grammar', () => {
         }
     });
 
+    test('treats impl as an active keyword, not a reserved word', () => {
+        const patterns = (entry: string): RegExp => {
+            const rules = (grammar().repository[entry] as { patterns: Rule[] }).patterns.map(patternOf).join('|');
+            return new RegExp(rules);
+        };
+        assert.ok(patterns('keywords').test('impl'), 'impl is an active keyword (spec §3)');
+        assert.ok(!patterns('reserved').test('impl'), 'impl must not be listed as reserved');
+    });
+
+    test('highlights backslash built-in symbols', () => {
+        const symbols = (grammar().repository.symbols as { patterns: Rule[] }).patterns.map(patternOf).join('|');
+        const regex = new RegExp(symbols);
+        for (const symbol of ['\\e', '\\pi', '\\i', '\\tau', '\\infty', '\\sqrt', '\\planck_const']) {
+            assert.ok(regex.test(symbol), `${symbol} should be a built-in symbol`);
+        }
+    });
+
+    test('recognises stdlib module namespaces, including iter and text', () => {
+        const rule = byComment('stdlib module namespaces');
+        const regex = new RegExp(patternOf(rule));
+        for (const module of ['linalg', 'stats', 'io', 'plot', 'physics', 'sys', 'time', 'num', 'math', 'iter', 'text', 'mem', 'render', 'ops']) {
+            assert.ok(regex.test(`${module}::`), `${module} should be a namespace before ::`);
+        }
+        assert.ok(!regex.test('text'), 'a bare `text` identifier is not a namespace');
+    });
+
+    test('recognises the pre-imported helpers added with the latest stdlib', () => {
+        const builtins = (grammar().repository.builtins as { patterns: Rule[] }).patterns.map(patternOf).join('|');
+        const regex = new RegExp(builtins);
+        for (const name of ['jit', 'concat', 'get', 'unwrap_or']) {
+            assert.ok(regex.test(name), `${name} should be a builtin`);
+        }
+    });
+
     test('every include resolves to a repository entry', () => {
         const includes = [...JSON.stringify(grammar()).matchAll(/"include":\s*"#([A-Za-z0-9_-]+)"/g)].map((m) => m[1]);
         for (const id of includes) {

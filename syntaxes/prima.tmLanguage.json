@@ -8,12 +8,13 @@
     { "include": "#comments" },
     { "include": "#annotations" },
     { "include": "#numbers" },
+    { "include": "#symbols" },
+    { "include": "#namespaces" },
     { "include": "#types" },
     { "include": "#keywords" },
     { "include": "#reserved" },
     { "include": "#builtins" },
     { "include": "#variants" },
-    { "include": "#symbols" },
     { "include": "#operators" }
   ],
   "repository": {
@@ -203,6 +204,15 @@
         }
       ]
     },
+    "namespaces": {
+      "patterns": [
+        {
+          "comment": "stdlib module namespaces (spec §18.4/§20), including `iter`/`text`; only highlighted as a qualifier before `::`, so a variable named `text` stays plain",
+          "match": "\\b(?:linalg|stats|io|plot|physics|sys|time|num|math|iter|text|mem|render|ops)\\b(?=::)",
+          "name": "support.namespace.prima"
+        }
+      ]
+    },
     "types": {
       "patterns": [
         {
@@ -220,7 +230,7 @@
           "name": "variable.language.prima"
         },
         {
-          "match": "\\b(?:let|mut|const|fn|return|for|in|while|if|else|step|class|match|parfor|config|with|pub|import|from|as|true|false)\\b",
+          "match": "\\b(?:let|mut|const|fn|return|for|in|while|if|else|step|class|match|impl|parfor|config|with|pub|import|from|as|true|false)\\b",
           "name": "keyword.control.prima"
         }
       ]
@@ -228,8 +238,8 @@
     "reserved": {
       "patterns": [
         {
-          "comment": "reserved tokens (`async`/`yield`/`macro`/`trait`/`impl`) plus the removed `try`/`catch`, kept only so the toolchain can hint `E0010`",
-          "match": "\\b(?:async|yield|macro|trait|impl|try|catch)\\b",
+          "comment": "reserved tokens (`async`/`yield`/`macro`/`trait`, spec §3) plus the removed `try`/`catch`, kept only so the toolchain can hint `E0010`",
+          "match": "\\b(?:async|yield|macro|trait|try|catch)\\b",
           "name": "keyword.other.prima"
         }
       ]
@@ -242,7 +252,7 @@
           "name": "support.function.builtin.prima"
         },
         {
-          "match": "\\b(?:print|println|input|read_line|range|len|enumerate|zip|sorted|reversed|sum|prod|min|max|all|any|join|count|index|first|last|linspace|map|filter|reduce|simplify|expand|factor|derivative|partial|grad|limit|sqrt|exp|log|ln|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|abs|floor|ceil|round|unwrap|expect|to_string)\\b",
+          "match": "\\b(?:print|println|input|read_line|range|len|enumerate|zip|sorted|reversed|sum|prod|min|max|all|any|join|count|index|first|last|linspace|map|filter|reduce|simplify|expand|factor|derivative|partial|grad|limit|jit|sqrt|exp|log|ln|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|abs|floor|ceil|round|concat|get|unwrap|unwrap_or|expect|to_string)\\b",
           "name": "support.function.builtin.prima"
         }
       ]
@@ -259,8 +269,13 @@
     "symbols": {
       "patterns": [
         {
-          "comment": "builtin mathematical constants",
-          "match": "\\b(?:pi|tau)\\b",
+          "comment": "backslash built-in symbols (spec §7): `\\e`, `\\pi`, `\\i`, `\\infty`, `\\sqrt`, and qualified physical constants like `physics::\\planck_const`",
+          "match": "\\\\[A-Za-z_][A-Za-z0-9_]*",
+          "name": "constant.language.prima"
+        },
+        {
+          "comment": "bare pre-imported constants that are unambiguous in practice; `e`/`i` are omitted because they are common variable names",
+          "match": "\\b(?:pi|tau|infty)\\b",
           "name": "constant.language.prima"
         }
       ]

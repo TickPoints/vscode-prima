@@ -4,6 +4,16 @@
     "body": ["let ${1:name}${2: : ${3:Type}} = ${4:value};"],
     "description": "let binding"
   },
+  "letmut": {
+    "prefix": "letmut",
+    "body": ["let mut ${1:name}${2: : ${3:Type}} = ${4:value};"],
+    "description": "mutable let binding"
+  },
+  "letfn": {
+    "prefix": "letfn",
+    "body": ["let ${1:name}(${2:x}) = ${3:x^2};"],
+    "description": "function shorthand (pure math function)"
+  },
   "const": {
     "prefix": "const",
     "body": ["const ${1:NAME}${2: : ${3:Type}} = ${4:value};"],
