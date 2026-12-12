@@ -5,8 +5,8 @@ symbol-first scientific computing language.
 
 The extension covers the editor surface statically — syntax highlighting, a
 `.pra` file icon, language configuration, and snippets — and, when the `prima`
-toolchain is on your `PATH`, surfaces its `prima check` diagnostics directly in
-the editor.
+toolchain is on your `PATH`, surfaces its `prima check` diagnostics and runs
+`prima fmt` from the editor.
 
 ## Features
 
@@ -17,8 +17,12 @@ the editor.
   bar reflects the latest result per open file and re-checks every open `.pra`
   file when clicked. A run that cannot produce diagnostics (missing binary, a
   timeout, a crash) is reported as a failure, never as a pass.
+- **Formatting** — `prima fmt` backs a document formatting provider and the
+  **Prima: Format Current File** command; `prima.formatOnSave` formats before
+  saving, while VS Code's own `editor.formatOnSave` works through the provider.
+  A document that does not parse is never rewritten.
 - **Syntax highlighting** — a full TextMate grammar (`source.prima`) covering:
-  - keywords and reserved words (`let`, `fn`, `class`, `self`, `match`,
+  - keywords and reserved words (`let`, `fn`, `class`, `self`, `match`, `impl`,
     `parfor`, `config`, `import`, `async`/`trait`, ...);
   - the numeric tower and container types (`Integer`, `Rational`, `Number`,
     `Complex`, `F64`, `I8..U128`, `Array<T>`, `Dict`, `Set`, `Result<A, B>`,
@@ -30,6 +34,9 @@ the editor.
   - operators including `^`, `@`/`@.`, `..`/`..=`, `:=`, `->`/`=>`, `∪`/`∩`
     (the removed `|>` is not highlighted);
   - annotations `@builtin`, `@jit`, `@gpu`, `@parallel`, `@c_api::extern`;
+  - built-in symbols (`\e`, `\pi`, `\i`, `\infty`, `\sqrt`,
+    `physics::\planck_const`, ...) and stdlib module namespaces before `::`
+    (`linalg`, `math`, `iter`, `text`, ...);
   - enum variants (`Some`/`None`/`Ok`/`Err`/`Nil`) and comments (`///` docs,
     `//!` module docs, `//`, `/* */`);
   - Unicode identifiers (for example `fn α(x)`).
@@ -39,17 +46,20 @@ the editor.
 - **Language configuration** — `//` / `/* */` comments, bracket
   auto-closing/surrounding, indentation after `{`, `(` and `[`, and automatic
   continuation of `///` and `//!` comments.
-- **Snippets** — `let`, `const`, `pub let`/`pub fn`, `fn`, `class`, `impl`,
-  `for`, `while`, `if`/`if-else`/`if let`/`while let`, `match`, `import`,
-  `config`/`with config`, `parfor`, comprehensions, `println`, and more.
+- **Snippets** — `let`/`let mut`, `const`, `pub let`/`pub fn`, `fn`, `class`,
+  `impl`, `for`, `while`, `if`/`if-else`/`if let`/`while let`, `match`,
+  `import`, `config`/`with config`, `parfor`, comprehensions, `println`, and
+  more.
 
 ## Requirements
 
 - The [Prima toolchain](https://github.com/TickPoints/prima-language) is
   **optional** — syntax highlighting, icons, and snippets work without it. The
-  *check* commands and diagnostics need a `prima` binary (0.4 or newer, for the
-  `--json` diagnostic stream) on your `PATH`; point the extension at a different
-  location with the `prima.command` setting.
+  *check* and *format* commands need a `prima` binary on your `PATH`; point the
+  extension at a different location with the `prima.command` setting. The
+  extension is developed and tested against Prima 0.7.x: `--json` diagnostics
+  need 0.4 or newer, and `prima fmt` needs a build that ships the `fmt`
+  subcommand.
 
 ## Install
 
@@ -65,13 +75,22 @@ the command palette (*Preferences: File Icon Theme*) or run **Prima: Enable .pra
 File Icons**.
 
 `.pra` files are checked automatically on save when a `prima` binary is found
-(turn this off with `prima.checkOnSave`). The following commands are available
-from the command palette:
+(turn this off with `prima.checkOnSave`). A clean file on disk is checked in
+place, so relative imports resolve from its own directory; a dirty or untitled
+buffer is checked through a temporary copy, where relative imports cannot be
+resolved until the file is saved.
+
+The following commands are available from the command palette:
 
 - **Prima: Check Current File** — run `prima check` on the active editor.
 - **Prima: Check All Open Files** — check every open `.pra` document.
+- **Prima: Format Current File** — run `prima fmt` and apply the result.
 - **Prima: Enable .pra File Icons** — switch to the *Prima Icons* theme.
 - **Prima: Show Version** — report the extension version.
+
+Format on save is opt-in through `prima.formatOnSave`, or by enabling VS Code's
+`editor.formatOnSave` for the language. The formatter is canonical rather than
+configurable: `prima fmt` uses 4-space indentation and its own line layout.
 
 Region folding uses the extension's own `//#region` / `//#endregion` markers;
 the language itself has no such convention.
@@ -79,27 +98,35 @@ the language itself has no such convention.
 ## Settings
 
 - `prima.enable` — enable `prima check` diagnostics and the status bar item
-  (default: `true`).
+  (default: `true`). Formatting and the check/format commands still work when
+  this is off.
 - `prima.checkOnSave` — check automatically when a `.pra` file is saved
   (default: `true`). Turn this off to silence known false positives while still
   allowing manual checks.
+- `prima.formatOnSave` — format with `prima fmt` before saving (default:
+  `false`). Ignored when VS Code's `editor.formatOnSave` already formats Prima
+  files, so a save is never formatted twice.
 - `prima.command` — the `prima` executable path or command name used for
-  `prima check` (default: `prima`). This setting is machine-scoped: a workspace
-  cannot change which binary runs.
+  `prima check` and `prima fmt` (default: `prima`). This setting is
+  machine-scoped: a workspace cannot change which binary runs.
 
 ## Known issues
 
-The current `prima check` (0.4.x) reports false positives on valid programs,
-which the extension shows as-is rather than filtering:
+`prima check` (0.7.x) no longer produces the old symbolic-name, guard-variable,
+class-member, and refutable-`let` false positives. What remains is shown as-is
+rather than filtered:
 
-- symbolic variables left unbound on purpose (`x`, `pi`, `e`, `nil`);
-- guard variables in `match` arms;
-- class members reported as unused bindings;
-- `refutable pattern in let` for patterns the specification allows.
+- `W0003 unused_binding` can fire on exported items when a module is checked in
+  isolation (`pub let`, `@c_api::extern`); it is not reported when the importer
+  is checked instead.
+- A dirty buffer has no on-disk source, so checking it uses a temporary copy and
+  a relative `import` will report `E0030` until the file is saved.
+- The formatter is canonical: it does not read `editor.tabSize` or
+  `editor.insertSpaces`, and it rewrites string literals in `prima fmt`'s own
+  escaping style.
 
-If a project is dominated by these, switch off `prima.checkOnSave` and use
-**Prima: Check Current File** deliberately. The minimal reproductions are being
-tracked upstream rather than hidden in the extension.
+The extension does not suppress toolchain diagnostics: if a check or format run
+cannot produce a result, it says so instead of reporting a pass.
 
 ## Development
 
@@ -125,8 +152,8 @@ the resulting `.vsix` to a matching GitHub Release — CI holds no credentials:
 
 ```bash
 # bump the version in package.json and CHANGELOG.md first, then:
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 The tag must equal the `version` in `package.json` — plain `major.minor.patch`,
@@ -166,9 +193,6 @@ bunx vsce publish --no-dependencies --packagePath prima-lang-<version>.vsix
 
 - Language server protocol client + `prima`-backed server (hover from stdlib
   docs, completion, go-to-definition; `prima check` already covers diagnostics).
-- Formatter integration: the toolchain already ships `prima fmt` (`-w`,
-  `--check`, stdout), so this needs only a `DocumentFormattingEditProvider` and
-  an optional format-on-save hook.
 
 ## License
 

@@ -5,20 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-12
 
 ### Added
 
+- Formatting through `prima fmt`: a document formatting provider, the
+  **Prima: Format Current File** command, and the `prima.formatOnSave` setting.
+  A document whose source does not parse is never rewritten.
 - `prima.enable` to switch diagnostics off entirely, and `prima.checkOnSave` to
   keep manual checks while muting checks on every save.
-- A *Known issues* section in the README covering the false positives of the
-  current `prima check`.
+- A *Known issues* section in the README covering the remaining `prima check`
+  behaviour.
 - `test:unit` (plain mocha, no VS Code download) and `test:integration`
   (`@vscode/test-electron`) scripts, with unit coverage for the grammar,
-  snippets, language configuration, manifest and check scheduling.
+  snippets, language configuration, manifest, formatter and check scheduling.
 
 ### Changed
 
+- The extension and `.pra` file icons use the new Prima design from the language
+  repository.
+- Grammar synced with Prima 0.7.x: `impl` is an active keyword, backslash
+  built-in symbols (`\pi`, `\e`, `\i`, `physics::\planck_const`, ...) are
+  highlighted, stdlib module namespaces (including the new `iter`/`text`) are
+  recognised before `::`, and `jit`, `concat`, `get` and `unwrap_or` join the
+  built-in function list.
+- Snippets add `let mut` and the `let f(x) = …;` function shorthand; the
+  language configuration treats Unicode identifiers as words.
 - `prima.command` is machine-scoped, so a cloned repository can no longer
   redirect which binary the extension executes; restricted-mode behaviour is
   declared in `capabilities.untrustedWorkspaces`.
@@ -38,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A saved, clean file is checked in place rather than through a temporary copy,
+  so relative `import`s resolve from the file's own directory instead of being
+  reported as `E0030` (Prima 0.6 and newer resolve imports during `check`).
 - A check that exited non-zero, timed out, was killed by a signal, or produced
   no diagnostics no longer shows a green check; it reports a failure.
 - Overlapping checks no longer overwrite fresher results: a result is applied

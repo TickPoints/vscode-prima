@@ -1,8 +1,8 @@
 {
   "name": "prima-lang",
   "displayName": "Prima",
-  "description": "Prima language support: syntax highlighting, file icons, snippets, language configuration, and `prima check` diagnostics for .pra files.",
-  "version": "0.2.0",
+  "description": "Prima language support: syntax highlighting, file icons, snippets, language configuration, `prima check` diagnostics, and `prima fmt` formatting for .pra files.",
+  "version": "0.3.0",
   "publisher": "TickPoints",
   "license": "MIT",
   "packageManager": "bun@1.4.2",
@@ -31,7 +31,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax highlighting, snippets and language configuration work in restricted mode. `prima check` executes the configured `prima` binary, and `prima.command` is a machine-scoped setting that a workspace cannot override."
+      "description": "Syntax highlighting, snippets and language configuration work in restricted mode. `prima check` and `prima fmt` execute the configured `prima` binary, and `prima.command` is a machine-scoped setting that a workspace cannot override."
     }
   },
   "contributes": {
@@ -43,6 +43,10 @@
       {
         "command": "prima.checkAll",
         "title": "Prima: Check All Open Files"
+      },
+      {
+        "command": "prima.formatDocument",
+        "title": "Prima: Format Current File"
       },
       {
         "command": "prima.enableIcons",
@@ -67,6 +71,12 @@
           "default": true,
           "scope": "window",
           "description": "Run `prima check` automatically when a `.pra` file is saved."
+        },
+        "prima.formatOnSave": {
+          "type": "boolean",
+          "default": false,
+          "scope": "window",
+          "description": "Format a `.pra` file with `prima fmt` before saving. Ignored when VS Code's `editor.formatOnSave` already formats Prima files."
         },
         "prima.command": {
           "type": "string",

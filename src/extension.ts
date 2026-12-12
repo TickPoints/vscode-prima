@@ -1,12 +1,27 @@
 import * as vscode from 'vscode';
 
-import { checkText, createByteToCharIndex, resolvePrima, type CheckResult, type PrimaDiagnostic } from './checker';
+import {
+    checkFile,
+    checkText,
+    createByteToCharIndex,
+    resolvePrima,
+    type CheckResult,
+    type PrimaDiagnostic,
+} from './checker';
 import { CheckState, mapLimit } from './controller';
+import { formatText } from './formatter';
 
 const DIAGNOSTIC_COLLECTION = 'prima';
 const ICON_THEME_ID = 'prima-icons';
 /** How many `prima check` processes may run at once when checking every open file. */
 const CHECK_CONCURRENCY = 4;
+
+/**
+ * URI schemes whose `fsPath` is a real path the toolchain can read. Remote
+ * workspaces run the extension host next to the files, so in-place checks work there
+ * too; virtual and untitled documents must use a temporary copy.
+ */
+const ON_DISK_SCHEMES = new Set(['file', 'vscode-remote']);
 
 /**
  * Owns the diagnostic collection and status bar, and turns `prima check` results into
@@ -20,6 +35,8 @@ class PrimaChecker {
     private enabled = true;
 
     private checkOnSave = true;
+
+    private formatOnSave = false;
 
     private readonly collection: vscode.DiagnosticCollection;
 
@@ -46,19 +63,21 @@ class PrimaChecker {
         const config = vscode.workspace.getConfiguration('prima');
         this.enabled = config.get<boolean>('enable', true);
         this.checkOnSave = config.get<boolean>('checkOnSave', true);
+        this.formatOnSave = config.get<boolean>('formatOnSave', false);
 
-        if (!this.enabled) {
-            this.command = '';
-            this.state.clear();
-            this.collection.clear();
-            this.render();
-            return;
-        }
-
+        // `prima.enable` only mutes diagnostics; formatting and the commands still
+        // work, so the executable is resolved either way.
         this.command = await resolvePrima(config.get<string>('command'));
         if (this.command.length > 0) {
             // A toolchain installed after the extension started deserves a fresh warning set.
             this.warnedMissingToolchain = false;
+        }
+
+        if (!this.enabled) {
+            this.state.clear();
+            this.collection.clear();
+            this.render();
+            return;
         }
         this.render();
     }
@@ -106,6 +125,71 @@ class PrimaChecker {
         await this.check(doc);
     }
 
+    /** Format the active (or given) Prima document through `prima fmt`. */
+    async formatDocument(doc?: vscode.TextDocument): Promise<void> {
+        const target = doc ?? vscode.window.activeTextEditor?.document;
+        if (!target) {
+            void vscode.window.showWarningMessage('No active editor to format.');
+            return;
+        }
+        if (target.languageId !== 'prima') {
+            void vscode.window.showWarningMessage('The active editor is not a Prima file.');
+            return;
+        }
+
+        const edits = await this.formatEdits(target, true);
+        if (edits.length === 0) {
+            return;
+        }
+        const workspaceEdit = new vscode.WorkspaceEdit();
+        for (const edit of edits) {
+            workspaceEdit.replace(target.uri, edit.range, edit.newText);
+        }
+        await vscode.workspace.applyEdit(workspaceEdit);
+    }
+
+    /**
+     * Compute the formatting edits for a document. `notify` surfaces a failure to the
+     * user; the automatic paths stay silent because the check diagnostics already
+     * explain syntax errors.
+     */
+    async formatEdits(doc: vscode.TextDocument, notify = false): Promise<vscode.TextEdit[]> {
+        if (doc.languageId !== 'prima') {
+            return [];
+        }
+        if (!(await this.ensureCommand())) {
+            return [];
+        }
+
+        const text = doc.getText();
+        const result = await formatText(text, this.command);
+        if (result.formatted === undefined) {
+            const detail = result.error ?? 'unknown failure';
+            console.warn(`[prima] format failed for ${doc.uri.fsPath}: ${detail}`);
+            if (notify) {
+                void vscode.window.showWarningMessage(`Prima could not format: ${detail.split('\n')[0]}`);
+            }
+            return [];
+        }
+        if (result.formatted === text) {
+            return [];
+        }
+        const fullRange = new vscode.Range(doc.positionAt(0), doc.positionAt(text.length));
+        return [vscode.TextEdit.replace(fullRange, result.formatted)];
+    }
+
+    /**
+     * Whether `prima.formatOnSave` should format this save. Native
+     * `editor.formatOnSave` already invokes our formatting provider, so running the
+     * hook as well would format the same save twice.
+     */
+    shouldFormatOnSave(doc: vscode.TextDocument): boolean {
+        if (!this.formatOnSave || doc.languageId !== 'prima') {
+            return false;
+        }
+        return !vscode.workspace.getConfiguration('editor', doc).get<boolean>('formatOnSave', false);
+    }
+
     /**
      * Make sure a command is available, re-probing when the toolchain was installed
      * after activation. Only manual commands pay for the re-probe; saves do not.
@@ -143,7 +227,13 @@ class PrimaChecker {
         this.render();
         try {
             const text = doc.getText();
-            const result = await checkText(text, this.command);
+            // A clean file on disk is checked in place so the toolchain resolves
+            // relative `import`s from the file's own directory (since Prima 0.6).
+            // Dirty/untitled/virtual buffers have no on-disk source and use a copy.
+            const result =
+                ON_DISK_SCHEMES.has(doc.uri.scheme) && !doc.isDirty
+                    ? await checkFile(doc.uri.fsPath, this.command)
+                    : await checkText(text, this.command);
 
             // The document may have been closed or edited, or a newer check may have
             // started, while this one ran. Drop the result rather than let a stale
@@ -323,7 +413,16 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
         vscode.commands.registerCommand('prima.checkDocument', () => checker.checkDocument()),
         vscode.commands.registerCommand('prima.checkAll', () => checker.checkAll()),
+        vscode.commands.registerCommand('prima.formatDocument', () => checker.formatDocument()),
         vscode.commands.registerCommand('prima.enableIcons', () => enableIcons()),
+        vscode.languages.registerDocumentFormattingEditProvider('prima', {
+            provideDocumentFormattingEdits: (document) => checker.formatEdits(document),
+        }),
+        vscode.workspace.onWillSaveTextDocument((event) => {
+            if (checker.shouldFormatOnSave(event.document)) {
+                event.waitUntil(checker.formatEdits(event.document));
+            }
+        }),
         vscode.workspace.onDidSaveTextDocument((doc) => checker.checkOnSaveDocument(doc)),
         vscode.workspace.onDidCloseTextDocument((doc) => {
             if (doc.languageId === 'prima') {
@@ -338,7 +437,10 @@ export function activate(context: vscode.ExtensionContext): void {
                     }
                     return undefined;
                 });
-            } else if (event.affectsConfiguration('prima.checkOnSave')) {
+            } else if (
+                event.affectsConfiguration('prima.checkOnSave') ||
+                event.affectsConfiguration('prima.formatOnSave')
+            ) {
                 void checker.start();
             }
         }),

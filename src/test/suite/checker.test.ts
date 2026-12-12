@@ -3,7 +3,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { charOffsetAtByte, checkText, createByteToCharIndex, parseCheckJson, resolvePrima } from '../../checker';
+import {
+    charOffsetAtByte,
+    checkFile,
+    checkText,
+    createByteToCharIndex,
+    parseCheckJson,
+    resolvePrima,
+} from '../../checker';
 
 /** One NDJSON line as emitted by `prima --json check`. */
 function ndjson(value: Record<string, unknown>): string {
@@ -256,5 +263,47 @@ suite('Prima checker', () => {
         const clean = await checkText('let x = 1;\nprintln(x);\n', command);
         assert.strictEqual(clean.exitCode, 0);
         assert.deepStrictEqual(clean.diagnostics, []);
+    });
+
+    test('checkFile passes the real path to the toolchain', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prima-file-'));
+        const file = path.join(dir, 'main.pra');
+        try {
+            fs.writeFileSync(file, 'let a = 1;\n');
+            // Echo the third argument (the checked path) into a diagnostic message.
+            const fake = fakePrima(
+                `printf '{"severity":"error","message":"%s","spans":[]}\\n' "$3" >&2\nexit 1`,
+            );
+            const result = await checkFile(file, fake);
+
+            assert.strictEqual(result.diagnostics.length, 1);
+            assert.strictEqual(result.diagnostics[0].message, file);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('checkFile resolves a relative import from the real directory', async function () {
+        this.timeout(20000);
+        const command = await resolvePrima('prima');
+        if (command.length === 0) {
+            this.skip();
+            return;
+        }
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prima-import-'));
+        try {
+            fs.writeFileSync(path.join(dir, 'helper.pra'), 'pub let square(x) = x^2;\n');
+            const file = path.join(dir, 'main.pra');
+            fs.writeFileSync(file, 'import helper;\nprintln(helper::square(3));\n');
+
+            const result = await checkFile(file, command);
+            assert.ok(
+                !result.diagnostics.some((diagnostic) => diagnostic.code === 'E0030'),
+                'a sibling module must resolve from the checked file\'s directory',
+            );
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

@@ -27,17 +27,25 @@ suite('Extension manifest', () => {
         );
     });
 
-    test('exposes enable and checkOnSave switches', () => {
+    test('exposes enable, checkOnSave and formatOnSave switches', () => {
         const properties = manifest().contributes.configuration.properties;
         assert.strictEqual(properties['prima.enable'].type, 'boolean');
         assert.strictEqual(properties['prima.enable'].default, true);
         assert.strictEqual(properties['prima.checkOnSave'].type, 'boolean');
         assert.strictEqual(properties['prima.checkOnSave'].default, true);
+        assert.strictEqual(properties['prima.formatOnSave'].type, 'boolean');
+        assert.strictEqual(properties['prima.formatOnSave'].default, false);
     });
 
     test('contributes every command the code registers', () => {
         const commands = manifest().contributes.commands.map((c: { command: string }) => c.command);
-        for (const id of ['prima.checkDocument', 'prima.checkAll', 'prima.enableIcons', 'prima.showVersion']) {
+        for (const id of [
+            'prima.checkDocument',
+            'prima.checkAll',
+            'prima.formatDocument',
+            'prima.enableIcons',
+            'prima.showVersion',
+        ]) {
             assert.ok(commands.includes(id), `${id} should be contributed`);
         }
     });

@@ -206,8 +206,9 @@ export async function resolvePrima(command: string | undefined): Promise<string>
  * Run `prima --json check` on the given file contents.
  *
  * The toolchain only checks an on-disk path, so the text is written to a temporary
- * `.pra` file first. Module resolution during `check` is limited to the embedded
- * stdlib, so the temporary location does not change the result.
+ * `.pra` file first. Since Prima 0.6, `check` also resolves `import`s relative to
+ * the checked file, so a relative import cannot be resolved from the temporary
+ * directory. Callers checking a saved file should use {@link checkFile} instead.
  */
 export async function checkText(text: string, command: string, options: CheckOptions = {}): Promise<CheckResult> {
     const timeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
@@ -226,49 +227,66 @@ export async function checkText(text: string, command: string, options: CheckOpt
         } catch (err) {
             return failure(-1, `could not write the temporary source file for \`prima check\`: ${describeError(err)}`);
         }
-
-        try {
-            const { stdout, stderr } = await execFileAsync(command, ['--json', 'check', tmpFile], {
-                timeout: timeoutMs,
-                maxBuffer: MAX_OUTPUT_BYTES,
-                // Keep a console window from flashing on Windows when the check runs.
-                windowsHide: true,
-                env: { ...process.env, NO_COLOR: '1', TERM: 'dumb' },
-            });
-            const output = joinStreams(stdout, stderr);
-            const diagnostics = parseCheckJson(output);
-            return { exitCode: 0, diagnostics, error: unexplainedOutput(output, diagnostics) };
-        } catch (err) {
-            const e = err as ExecFailure;
-            if (e.code === 'ENOENT') {
-                return failure(-1, `prima executable not found: ${command}`);
-            }
-
-            const output = joinStreams(e.stdout, e.stderr);
-            const diagnostics = parseCheckJson(output);
-            const exitCode = typeof e.code === 'number' ? e.code : 2;
-
-            // A killed or truncated run may still have emitted some diagnostics; they
-            // remain useful, but the result must never look complete.
-            const interruption = interruptionMessage(e, timeoutMs);
-            if (interruption !== undefined) {
-                return { exitCode, diagnostics, error: `${interruption} Results may be incomplete.` };
-            }
-
-            return {
-                exitCode,
-                diagnostics,
-                // A run that carried diagnostics has already explained itself; a silent
-                // non-zero exit has not, and must not masquerade as a pass.
-                error: diagnostics.length > 0 ? undefined : failureMessage(output, exitCode),
-            };
-        }
+        return await runJsonCheck(command, ['--json', 'check', tmpFile], timeoutMs);
     } finally {
         try {
             fs.rmSync(tmpDir, { recursive: true, force: true });
         } catch {
             // Best effort: a transient lock on Windows must not discard a valid result.
         }
+    }
+}
+
+/**
+ * Run `prima --json check` on a real on-disk file.
+ *
+ * Checking the file in place keeps the toolchain's module resolution intact: a
+ * relative `import` resolves from the file's own directory. The caller must only
+ * pass a path whose contents match the document being checked (a saved, clean
+ * file), otherwise diagnostics would describe stale source.
+ */
+export async function checkFile(file: string, command: string, options: CheckOptions = {}): Promise<CheckResult> {
+    const timeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
+    return runJsonCheck(command, ['--json', 'check', file], timeoutMs);
+}
+
+/** Execute one `prima --json` invocation and normalise its result. */
+async function runJsonCheck(command: string, args: string[], timeoutMs: number): Promise<CheckResult> {
+    try {
+        const { stdout, stderr } = await execFileAsync(command, args, {
+            timeout: timeoutMs,
+            maxBuffer: MAX_OUTPUT_BYTES,
+            // Keep a console window from flashing on Windows when the check runs.
+            windowsHide: true,
+            env: { ...process.env, NO_COLOR: '1', TERM: 'dumb' },
+        });
+        const output = joinStreams(stdout, stderr);
+        const diagnostics = parseCheckJson(output);
+        return { exitCode: 0, diagnostics, error: unexplainedOutput(output, diagnostics) };
+    } catch (err) {
+        const e = err as ExecFailure;
+        if (e.code === 'ENOENT') {
+            return failure(-1, `prima executable not found: ${command}`);
+        }
+
+        const output = joinStreams(e.stdout, e.stderr);
+        const diagnostics = parseCheckJson(output);
+        const exitCode = typeof e.code === 'number' ? e.code : 2;
+
+        // A killed or truncated run may still have emitted some diagnostics; they
+        // remain useful, but the result must never look complete.
+        const interruption = interruptionMessage(e, timeoutMs);
+        if (interruption !== undefined) {
+            return { exitCode, diagnostics, error: `${interruption} Results may be incomplete.` };
+        }
+
+        return {
+            exitCode,
+            diagnostics,
+            // A run that carried diagnostics has already explained itself; a silent
+            // non-zero exit has not, and must not masquerade as a pass.
+            error: diagnostics.length > 0 ? undefined : failureMessage(output, exitCode),
+        };
     }
 }
 
